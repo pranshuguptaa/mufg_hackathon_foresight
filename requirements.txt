@@ -1,0 +1,17 @@
+pandas
+numpy
+scikit-learn
+prophet
+cmdstanpy
+joblib
+tensorflow
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+nest-asyncio
+requests
+PyYAML
+transformers
+torch
+safetensors
