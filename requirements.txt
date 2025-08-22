@@ -15,3 +15,5 @@ PyYAML
 transformers
 torch
 safetensors
+streamlit
+plotly
