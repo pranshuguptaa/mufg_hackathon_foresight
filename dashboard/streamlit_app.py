@@ -12,10 +12,14 @@ API_BASE = os.environ.get('API_BASE', 'http://127.0.0.1:8000')
 st.set_page_config(page_title="AI Autoscaling Dashboard", layout="wide")
 st.title("AI-Powered Autoscaling & Security Dashboard")
 
+# Initialize session state for monitoring log
+if 'monitor_log' not in st.session_state:
+    st.session_state['monitor_log'] = []
+
 with st.sidebar:
     st.header("Settings")
     api_base = st.text_input("API Base URL", API_BASE)
-    refresh_sec = st.slider("Auto-refresh (sec)", 0, 60, 0, help="0 disables auto-refresh")
+    refresh_sec = st.slider("Auto-refresh (sec)", 0, 120, 0, help="0 disables auto-refresh")
     st.markdown("---")
     st.subheader("Real-time Input")
     ts = st.text_input("timestamp", value=pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -33,6 +37,9 @@ with st.sidebar:
     requests_per_ip = st.number_input("requests_per_ip (opt)", value=0.0, step=1.0)
     source_variety = st.number_input("source_variety (opt)", value=0.0, step=1.0)
     source_ip = st.text_input("source_ip (opt)", value="")
+    st.markdown("---")
+    st.subheader("Monitoring")
+    monitor_enabled = st.checkbox("Enable 30s anomaly monitoring", value=False)
 
 col1, col2, col3 = st.columns(3)
 
@@ -54,6 +61,15 @@ with col2:
             fdf['timestamp'] = pd.to_datetime(fdf['timestamp'])
             fig = px.line(fdf, x='timestamp', y='predicted_active_users', title='Forecasted Active Users')
             st.plotly_chart(fig, use_container_width=True)
+            # KPIs for next 2 timestamps
+            next_2 = fdf.head(2)
+            if len(next_2) > 0:
+                k1, k2 = st.columns(2)
+                with k1:
+                    st.metric("Next Slot", f"{next_2.iloc[0]['predicted_active_users']:.1f}")
+                with k2:
+                    if len(next_2) > 1:
+                        st.metric("Following Slot", f"{next_2.iloc[1]['predicted_active_users']:.1f}")
         else:
             st.info("No forecast available.")
     except Exception as e:
@@ -113,6 +129,46 @@ with c2:
         except Exception as e:
             st.error(f"Realtime error: {e}")
 
+st.markdown("---")
+
+# Monitoring section
+st.subheader("Secondary Model Monitoring (every 30s)")
+st.caption("When enabled, sends the current sidebar metrics to /predict/secondary every 30 seconds and logs anomalies.")
+
+if monitor_enabled:
+    # Override refresh to 30 seconds
+    refresh_sec = 30
+    # Update timestamp to now for each poll
+    poll_payload = dict(payload)
+    poll_payload['timestamp'] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        res = requests.post(f"{api_base}/predict/secondary", json=poll_payload, timeout=8).json()
+        # Append to session log
+        entry = {
+            'ts': poll_payload['timestamp'],
+            'action': res.get('action'),
+            'confidence': res.get('confidence'),
+            'reason': res.get('reason'),
+            'iso_anom_score': res.get('scores', {}).get('iso_anom_score'),
+        }
+        st.session_state['monitor_log'].append(entry)
+        # Keep last 50
+        st.session_state['monitor_log'] = st.session_state['monitor_log'][-50:]
+    except Exception as e:
+        st.warning(f"Monitor poll failed: {e}")
+
+# Show log
+log_df = pd.DataFrame(st.session_state['monitor_log'])
+if not log_df.empty:
+    # Highlight anomalies
+    alerts = (log_df['action'] == 'security_alert') | (log_df['action'] == 'scale_up')
+    st.write("Latest checks:")
+    st.dataframe(log_df.iloc[::-1])
+    st.metric("Alerts detected (last 50)", int(alerts.sum()))
+else:
+    st.info("Monitoring log is empty. Enable monitoring to start polling.")
+
+# Auto-refresh
 if refresh_sec > 0:
     time.sleep(refresh_sec)
-    st.experimental_rerun()
+    st.rerun()
