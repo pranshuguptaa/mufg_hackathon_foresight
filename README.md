@@ -177,5 +177,5 @@ This project is licensed under the MIT License. See the [LICENSE](./LICENSE) fil
 ---
 
 <div align="center">
-Made with ❤️ by Your Name/Team
+Made with ❤️
 </div>
